@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "feedDate": "2026-12-15T19:31:06+02:00",
-  "validFrom": "2026-12-16",
-  "validTo": "2027-01-15",
-  "generatedAt": "2026-12-16T11:50:57+00:00",
-  "url": "https://github.com/ofermeroz/israel-lightrail-gtfs/releases/download/feed-20261215-1931-s2/schedule.sqlite.gz",
-  "sha256": "2bce32a4d49f4276a3334b8590af1502daaa989b9024c3d7c82f7a07e87b9e74",
-  "size": 2005154
+  "feedDate": "2026-12-16T19:32:54+02:00",
+  "validFrom": "2026-12-17",
+  "validTo": "2027-01-16",
+  "generatedAt": "2026-12-17T06:18:32+00:00",
+  "url": "https://github.com/ofermeroz/israel-lightrail-gtfs/releases/download/feed-20261216-1932-s2/schedule.sqlite.gz",
+  "sha256": "c35d8b823ad35c93c7d20746c56842cc971ee227d2d86af1ad953f1284f3cf02",
+  "size": 1681982
 }
