@@ -28,10 +28,10 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 FEED_URL = "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 # Schema changes are additive, so older apps can import a newer database: their importer copies
 # only the tables and columns they know. Each version gets its own manifest pointing at one file.
-COMPATIBLE_SCHEMA_VERSIONS = [1, 2, 3]
+COMPATIBLE_SCHEMA_VERSIONS = [1, 2, 3, 4]
 DEFAULT_LINE_COLOR = "D0112B"
 # Map paths are simplified to this many meters, which is invisible at street zoom.
 PATH_TOLERANCE_METERS = 4.0
@@ -40,6 +40,12 @@ MIN_STATIONS = 30
 # The fast-lane park-and-ride shuttles (Shfayim 811-815, Rishon LeZion 861-864) are picked by the
 # pickup stop in their route name, not by number, so renumbered or new lines come along by themselves.
 SHUTTLE_ROUTE_MARKER = "איסוף שאטלים"
+# Names and colors for the shuttles, which the feed doesn't have (schema 4). Edit this file to change
+# them without an app release.
+SHUTTLE_NAMES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shuttle_lines.json")
+# For a shuttle line missing from that file: a neutral grey that clashes with neither the light rail's
+# red nor the live-status green and orange.
+DEFAULT_SHUTTLE_COLOR = ("6B7280", "9CA3AF")
 
 # Stations whose name has no standalone entry in translations.txt; values taken from the feed's
 # own translations of compound stop names that contain them.
@@ -117,13 +123,23 @@ CREATE TABLE "shuttleLines" (
   "longName" TEXT NOT NULL,
   "directionID" INTEGER NOT NULL,
   "hubStopID" INTEGER NOT NULL,
-  "color" TEXT NOT NULL
+  "color" TEXT NOT NULL,
+  "darkColor" TEXT NOT NULL,
+  "nameHe" TEXT NOT NULL,
+  "nameEn" TEXT NOT NULL,
+  "nameAr" TEXT NOT NULL,
+  "landmarksHe" TEXT NOT NULL,
+  "landmarksEn" TEXT NOT NULL,
+  "landmarksAr" TEXT NOT NULL
 ) STRICT;
 CREATE TABLE "shuttleStops" (
   "id" INTEGER PRIMARY KEY NOT NULL,
   "nameHe" TEXT NOT NULL,
   "nameEn" TEXT NOT NULL,
   "nameAr" TEXT NOT NULL,
+  "shortNameHe" TEXT NOT NULL,
+  "shortNameEn" TEXT NOT NULL,
+  "shortNameAr" TEXT NOT NULL,
   "latitude" REAL NOT NULL,
   "longitude" REAL NOT NULL
 ) STRICT;
@@ -434,28 +450,52 @@ def insert_shuttles(db, routes, trips, stop_times, stops, translations, shapes, 
     by_code = {}
     for stop_id, s in sorted(stops.items()):
         by_code.setdefault(code_of_stop[stop_id], s)
+    with open(SHUTTLE_NAMES_PATH, encoding="utf-8") as f:
+        curated = json.load(f)
+    hub_names = curated.get("hubs", {})
+    line_names = curated.get("lines", {})
+
+    def localized(entry, key):
+        values = entry.get(key, {})
+        return values.get("he", ""), values.get("en", ""), values.get("ar", "")
+
     db.executemany(
-        "INSERT INTO shuttleStops VALUES (?,?,?,?,?,?)",
+        "INSERT INTO shuttleStops VALUES (?,?,?,?,?,?,?,?,?)",
         [
-            (code, *localized_names(s["stop_name"], translations), float(s["stop_lat"]), float(s["stop_lon"]))
+            (
+                code,
+                *localized_names(s["stop_name"], translations),
+                # Park-and-rides get a short name ("שפיים"); other stops none.
+                *localized(hub_names.get(str(code), {}), "name"),
+                float(s["stop_lat"]),
+                float(s["stop_lon"]),
+            )
             for code, s in by_code.items()
         ],
     )
-    db.executemany(
-        "INSERT INTO shuttleLines VALUES (?,?,?,?,?,?)",
-        [
-            (
-                int(r["route_id"]),
-                r["route_short_name"],
-                r["route_long_name"],
-                int(next(t["direction_id"] for t in trips if t["route_id"] == r["route_id"])),
-                hub_of_route[r["route_id"]],
-                (r.get("route_color") or "").upper(),
-            )
-            for r in routes
-            if r["route_id"] in hub_of_route
-        ],
-    )
+    lines = []
+    for r in routes:
+        if r["route_id"] not in hub_of_route:
+            continue
+        entry = line_names.get(r["route_short_name"])
+        if entry is None:
+            print(f"Warning: shuttle line {r['route_short_name']} has no names or colors in shuttle_lines.json",
+                  file=sys.stderr)
+            entry = {}
+        color = entry.get("color") or (r.get("route_color") or "").upper() or DEFAULT_SHUTTLE_COLOR[0]
+        dark_color = entry.get("darkColor") or DEFAULT_SHUTTLE_COLOR[1]
+        lines.append((
+            int(r["route_id"]),
+            r["route_short_name"],
+            r["route_long_name"],
+            int(next(t["direction_id"] for t in trips if t["route_id"] == r["route_id"])),
+            hub_of_route[r["route_id"]],
+            color.upper(),
+            dark_color.upper(),
+            *localized(entry, "name"),
+            *localized(entry, "landmarks"),
+        ))
+    db.executemany("INSERT INTO shuttleLines VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", lines)
     for route_id, shape_id in shape_of_route.items():
         points = [(lat, lon) for _, lat, lon in sorted(shapes.get(shape_id, []))]
         db.executemany(

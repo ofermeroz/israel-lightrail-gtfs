@@ -1,0 +1,54 @@
+{
+  "_comment": "Names and colors for the fast-lane shuttles, which the GTFS feed doesn't have. Lines are keyed by route_short_name; 811 and 861 drive the same Tel Aviv loop, so they share its name and color. Park-and-rides are keyed by stop_code. Colors are hex without '#': 'color' is for light mode with white numbers, 'darkColor' for dark mode with dark numbers. A line missing here still ships, with its streets as its name and a neutral color.",
+  "hubs": {
+    "2465": {"name": {"he": "שפיים", "en": "Shefayim", "ar": "شفاييم"}},
+    "3770": {"name": {"he": "ראשל״צ", "en": "Rishon LeZion", "ar": "ريشون لتسيون"}}
+  },
+  "lines": {
+    "811": {
+      "name": {"he": "קפלן – אבן גבירול – ויצמן", "en": "Kaplan – Ibn Gabirol – Weizmann", "ar": "كبلان – ابن جبيرول – وايزمان"},
+      "landmarks": {"he": "שרונה, האופרה, איכילוב", "en": "Sarona, the Opera, Ichilov", "ar": "سارونا، الأوبرا، إيخيلوف"},
+      "color": "007E7A", "darkColor": "12A29B"
+    },
+    "812": {
+      "name": {"he": "בגין – ביאליק – אבא הלל", "en": "Begin – Bialik – Abba Hillel", "ar": "بيغن – بياليك – أبا هليل"},
+      "landmarks": {"he": "סבידור, הבורסה", "en": "Savidor, the Diamond Exchange", "ar": "سافيدور، البورصة"},
+      "color": "6B50F2", "darkColor": "A873F5"
+    },
+    "813": {
+      "name": {"he": "הקריה – בגין – הרכבת", "en": "HaKirya – Begin – HaRakevet", "ar": "هكرياه – بيغن – هراكيفت"},
+      "landmarks": {"he": "עזריאלי, נחמני", "en": "Azrieli, Nahmani", "ar": "عزرائيلي، نحماني"},
+      "color": "663C00", "darkColor": "D8B866"
+    },
+    "814": {
+      "name": {"he": "יגאל אלון – לה גווארדיה", "en": "Yigal Alon – La Guardia", "ar": "يغآل ألون – لا غوارديا"},
+      "landmarks": {"he": "דרך השלום, היכל הספורט", "en": "Derech HaShalom, Menora Arena", "ar": "ديريخ هشالوم، قاعة الرياضة"},
+      "color": "0B2A5C", "darkColor": "7DB8FF"
+    },
+    "815": {
+      "name": {"he": "האוניברסיטה – רמת החייל", "en": "University – Ramat HaHayal", "ar": "الجامعة – رمات هحايال"},
+      "landmarks": {"he": "הברזל, עתידים", "en": "HaBarzel, Atidim", "ar": "هبرزل، عتيديم"},
+      "color": "8C1C96", "darkColor": "FFC9F6"
+    },
+    "861": {
+      "name": {"he": "קפלן – אבן גבירול – ויצמן", "en": "Kaplan – Ibn Gabirol – Weizmann", "ar": "كبلان – ابن جبيرول – وايزمان"},
+      "landmarks": {"he": "שרונה, האופרה, איכילוב", "en": "Sarona, the Opera, Ichilov", "ar": "سارونا، الأوبرا، إيخيلوف"},
+      "color": "007E7A", "darkColor": "12A29B"
+    },
+    "862": {
+      "name": {"he": "בגין – ביאליק – אבא הלל", "en": "Begin – Bialik – Abba Hillel", "ar": "بيغن – بياليك – أبا هليل"},
+      "landmarks": {"he": "סבידור, הבורסה", "en": "Savidor, the Diamond Exchange", "ar": "سافيدور، البورصة"},
+      "color": "6B50F2", "darkColor": "A873F5"
+    },
+    "863": {
+      "name": {"he": "הקריה – בגין – הרכבת", "en": "HaKirya – Begin – HaRakevet", "ar": "هكرياه – بيغن – هراكيفت"},
+      "landmarks": {"he": "עזריאלי, נחמני", "en": "Azrieli, Nahmani", "ar": "عزرائيلي، نحماني"},
+      "color": "663C00", "darkColor": "D8B866"
+    },
+    "864": {
+      "name": {"he": "יגאל אלון – לה גווארדיה", "en": "Yigal Alon – La Guardia", "ar": "يغآل ألون – لا غوارديا"},
+      "landmarks": {"he": "דרך השלום, היכל הספורט", "en": "Derech HaShalom, Menora Arena", "ar": "ديريخ هشالوم، قاعة الرياضة"},
+      "color": "0B2A5C", "darkColor": "7DB8FF"
+    }
+  }
+}
