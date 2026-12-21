@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build a compact SQLite schedule for the Tel Aviv Red Line from Israel's national GTFS feed.
+"""Build a compact SQLite schedule for the Tel Aviv Red Line and the fast-lane park-and-ride
+shuttles from Israel's national GTFS feed.
 
 Outputs (in --out):
   schedule.sqlite       the typed, app-oriented schedule database
@@ -27,15 +28,18 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 FEED_URL = "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # Schema changes are additive, so older apps can import a newer database: their importer copies
 # only the tables and columns they know. Each version gets its own manifest pointing at one file.
-COMPATIBLE_SCHEMA_VERSIONS = [1, 2]
+COMPATIBLE_SCHEMA_VERSIONS = [1, 2, 3]
 DEFAULT_LINE_COLOR = "D0112B"
 # Map paths are simplified to this many meters, which is invisible at street zoom.
 PATH_TOLERANCE_METERS = 4.0
 ISRAEL = ZoneInfo("Asia/Jerusalem")
 MIN_STATIONS = 30
+# The fast-lane park-and-ride shuttles (Shfayim 811-815, Rishon LeZion 861-864) are picked by the
+# pickup stop in their route name, not by number, so renumbered or new lines come along by themselves.
+SHUTTLE_ROUTE_MARKER = "איסוף שאטלים"
 
 # Stations whose name has no standalone entry in translations.txt; values taken from the feed's
 # own translations of compound stop names that contain them.
@@ -101,6 +105,46 @@ CREATE TABLE "stationOrder" (
   PRIMARY KEY ("lineShortName", "stationID")
 ) STRICT;
 CREATE TABLE "linePaths" (
+  "lineID" INTEGER NOT NULL,
+  "sequence" INTEGER NOT NULL,
+  "latitude" REAL NOT NULL,
+  "longitude" REAL NOT NULL,
+  PRIMARY KEY ("lineID", "sequence")
+) STRICT;
+CREATE TABLE "shuttleLines" (
+  "id" INTEGER PRIMARY KEY NOT NULL,
+  "shortName" TEXT NOT NULL,
+  "longName" TEXT NOT NULL,
+  "directionID" INTEGER NOT NULL,
+  "hubStopID" INTEGER NOT NULL,
+  "color" TEXT NOT NULL
+) STRICT;
+CREATE TABLE "shuttleStops" (
+  "id" INTEGER PRIMARY KEY NOT NULL,
+  "nameHe" TEXT NOT NULL,
+  "nameEn" TEXT NOT NULL,
+  "nameAr" TEXT NOT NULL,
+  "latitude" REAL NOT NULL,
+  "longitude" REAL NOT NULL
+) STRICT;
+CREATE TABLE "shuttleTrips" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "lineID" INTEGER NOT NULL,
+  "serviceID" INTEGER NOT NULL
+) STRICT;
+CREATE TABLE "shuttleStopTimes" (
+  "tripID" TEXT NOT NULL,
+  "stopID" INTEGER NOT NULL,
+  "sequence" INTEGER NOT NULL,
+  "arrival" INTEGER NOT NULL,
+  "departure" INTEGER NOT NULL,
+  "canBoard" INTEGER NOT NULL,
+  "canAlight" INTEGER NOT NULL,
+  "distance" INTEGER NOT NULL,
+  PRIMARY KEY ("tripID", "sequence")
+) STRICT;
+CREATE INDEX "index_shuttleStopTimes_on_stopID_departure" ON "shuttleStopTimes"("stopID", "departure");
+CREATE TABLE "shuttlePaths" (
   "lineID" INTEGER NOT NULL,
   "sequence" INTEGER NOT NULL,
   "latitude" REAL NOT NULL,
@@ -202,18 +246,33 @@ def merged_station_order(patterns):
 
 
 def build(archive, agency_id, database_path):
-    routes = [r for r in rows(archive, "routes.txt") if r["agency_id"] == agency_id]
+    all_routes = list(rows(archive, "routes.txt"))
+    routes = [r for r in all_routes if r["agency_id"] == agency_id]
+    shuttle_routes = [r for r in all_routes if SHUTTLE_ROUTE_MARKER in r["route_long_name"]]
     route_ids = {r["route_id"] for r in routes}
-    trips = [t for t in rows(archive, "trips.txt") if t["route_id"] in route_ids]
+    shuttle_route_ids = {r["route_id"] for r in shuttle_routes}
+    all_trips = [t for t in rows(archive, "trips.txt") if t["route_id"] in route_ids | shuttle_route_ids]
+    trips = [t for t in all_trips if t["route_id"] in route_ids]
+    shuttle_trips = [t for t in all_trips if t["route_id"] in shuttle_route_ids]
     trip_ids = {t["trip_id"] for t in trips}
-    service_ids = {t["service_id"] for t in trips}
+    shuttle_trip_ids = {t["trip_id"] for t in shuttle_trips}
+    service_ids = {t["service_id"] for t in all_trips}
 
-    stop_times = [st for st in rows(archive, "stop_times.txt") if st["trip_id"] in trip_ids]
+    stop_times, shuttle_stop_times = [], []
+    for st in rows(archive, "stop_times.txt"):
+        if st["trip_id"] in trip_ids:
+            stop_times.append(st)
+        elif st["trip_id"] in shuttle_trip_ids:
+            shuttle_stop_times.append(st)
     stop_ids = {st["stop_id"] for st in stop_times}
-    stops = {s["stop_id"]: s for s in rows(archive, "stops.txt") if s["stop_id"] in stop_ids}
+    shuttle_stop_ids = {st["stop_id"] for st in shuttle_stop_times}
+    all_stops = {s["stop_id"]: s for s in rows(archive, "stops.txt") if s["stop_id"] in stop_ids | shuttle_stop_ids}
+    stops = {stop_id: s for stop_id, s in all_stops.items() if stop_id in stop_ids}
+    shuttle_stops = {stop_id: s for stop_id, s in all_stops.items() if stop_id in shuttle_stop_ids}
     services = [c for c in rows(archive, "calendar.txt") if c["service_id"] in service_ids]
     shape_of_route = {t["route_id"]: t["shape_id"] for t in trips if t["shape_id"]}
-    shape_ids = set(shape_of_route.values())
+    shape_of_shuttle_route = {t["route_id"]: t["shape_id"] for t in shuttle_trips if t["shape_id"]}
+    shape_ids = set(shape_of_route.values()) | set(shape_of_shuttle_route.values())
     shapes = {}
     for point in rows(archive, "shapes.txt"):
         if point["shape_id"] in shape_ids:
@@ -221,7 +280,7 @@ def build(archive, agency_id, database_path):
                 (int(point["shape_pt_sequence"]), float(point["shape_pt_lat"]), float(point["shape_pt_lon"]))
             )
 
-    keys = {translation_key(s["stop_name"]) for s in stops.values()}
+    keys = {translation_key(s["stop_name"]) for s in all_stops.values()}
     translations = {key: dict(value) for key, value in TRANSLATION_OVERRIDES.items() if key in keys}
     for t in rows(archive, "translations.txt"):
         key = translation_key(t["trans_id"])
@@ -343,9 +402,89 @@ def build(archive, agency_id, database_path):
         ],
     )
 
+    insert_shuttles(db, shuttle_routes, shuttle_trips, shuttle_stop_times, shuttle_stops, translations, shapes,
+                    shape_of_shuttle_route)
+
     valid_from = min(int(c["start_date"]) for c in services)
     valid_to = max(int(c["end_date"]) for c in services)
     return db, len(stations), len(trips), valid_from, valid_to
+
+
+def localized_names(stop_name, translations):
+    names = translations.get(translation_key(stop_name), {})
+    hebrew = hebrew_display_name(stop_name)
+    return hebrew, display_name(names.get("EN", hebrew)), display_name(names.get("AR", hebrew))
+
+
+def insert_shuttles(db, routes, trips, stop_times, stops, translations, shapes, shape_of_route):
+    """Each shuttle line is a loop from its park-and-ride out to Tel Aviv and back. The feed splits a
+    line into a morning route (board at the park-and-ride, alight in Tel Aviv) and an afternoon one
+    (board in Tel Aviv, alight at the park-and-ride); `canBoard`/`canAlight` carry that."""
+    code_of_stop = {stop_id: int(s["stop_code"]) for stop_id, s in stops.items()}
+    by_trip = {}
+    for st in stop_times:
+        by_trip.setdefault(st["trip_id"], []).append(st)
+    for sequence in by_trip.values():
+        sequence.sort(key=lambda st: int(st["stop_sequence"]))
+    hub_of_route = {}
+    for trip in trips:
+        hub_of_route.setdefault(trip["route_id"], code_of_stop[by_trip[trip["trip_id"]][0]["stop_id"]])
+
+    # A park-and-ride has several bays (GTFS stops) under one stop code; riders see one stop.
+    by_code = {}
+    for stop_id, s in sorted(stops.items()):
+        by_code.setdefault(code_of_stop[stop_id], s)
+    db.executemany(
+        "INSERT INTO shuttleStops VALUES (?,?,?,?,?,?)",
+        [
+            (code, *localized_names(s["stop_name"], translations), float(s["stop_lat"]), float(s["stop_lon"]))
+            for code, s in by_code.items()
+        ],
+    )
+    db.executemany(
+        "INSERT INTO shuttleLines VALUES (?,?,?,?,?,?)",
+        [
+            (
+                int(r["route_id"]),
+                r["route_short_name"],
+                r["route_long_name"],
+                int(next(t["direction_id"] for t in trips if t["route_id"] == r["route_id"])),
+                hub_of_route[r["route_id"]],
+                (r.get("route_color") or "").upper(),
+            )
+            for r in routes
+            if r["route_id"] in hub_of_route
+        ],
+    )
+    for route_id, shape_id in shape_of_route.items():
+        points = [(lat, lon) for _, lat, lon in sorted(shapes.get(shape_id, []))]
+        db.executemany(
+            "INSERT INTO shuttlePaths VALUES (?,?,?,?)",
+            [
+                (int(route_id), index, round(lat, 6), round(lon, 6))
+                for index, (lat, lon) in enumerate(simplified(points, PATH_TOLERANCE_METERS))
+            ],
+        )
+    db.executemany(
+        "INSERT INTO shuttleTrips VALUES (?,?,?)",
+        [(t["trip_id"], int(t["route_id"]), int(t["service_id"])) for t in trips],
+    )
+    db.executemany(
+        "INSERT INTO shuttleStopTimes VALUES (?,?,?,?,?,?,?,?)",
+        [
+            (
+                st["trip_id"],
+                code_of_stop[st["stop_id"]],
+                int(st["stop_sequence"]),
+                seconds(st["arrival_time"]),
+                seconds(st["departure_time"]),
+                0 if st["pickup_type"] == "1" else 1,
+                0 if st["drop_off_type"] == "1" else 1,
+                round(float(st.get("shape_dist_traveled") or 0)),
+            )
+            for st in stop_times
+        ],
+    )
 
 
 def manifest_name(version):
@@ -398,6 +537,11 @@ def main():
         problems.append("no line paths")
     if covering_today == 0:
         problems.append(f"no services cover {today}")
+    shuttle_lines = db.execute("SELECT count(DISTINCT shortName) FROM shuttleLines").fetchone()[0]
+    shuttle_trips = db.execute("SELECT count(*) FROM shuttleTrips").fetchone()[0]
+    if shuttle_lines == 0:
+        # Not fatal: the light rail schedule is still worth publishing without the shuttles.
+        print("Warning: no fast-lane shuttle lines found", file=sys.stderr)
     if problems:
         db.close()
         sys.exit("Sanity check failed: " + ", ".join(problems))
@@ -440,7 +584,8 @@ def main():
         out.write(tag + "\n")
 
     print(
-        f"{station_count} stations, {trip_count} trips, valid {metadata['validFrom']}..{metadata['validTo']}, "
+        f"{station_count} stations, {trip_count} trips, {shuttle_lines} shuttle lines "
+        f"({shuttle_trips} trips), valid {metadata['validFrom']}..{metadata['validTo']}, "
         f"{len(compressed) / 1e6:.2f} MB gzipped, tag {tag}"
     )
 

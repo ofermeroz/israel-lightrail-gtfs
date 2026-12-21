@@ -41,7 +41,7 @@ jobs:
           tag=$(cat out/release_tag)
           gh release create "$tag" out/schedule.sqlite.gz \
             --title "Schedule $new_feed" \
-            --notes "Red Line schedule built from the Israel Ministry of Transport GTFS feed published $new_feed."
+            --notes "Red Line and fast-lane shuttle schedule built from the Israel Ministry of Transport GTFS feed published $new_feed."
 
           cp out/manifest*.json .
           git config user.name "github-actions[bot]"
