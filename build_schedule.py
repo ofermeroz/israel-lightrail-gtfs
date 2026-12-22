@@ -23,6 +23,8 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from zoneinfo import ZoneInfo
@@ -230,10 +232,23 @@ def simplified(points, tolerance):
     return [p for p, k in zip(points, keep) if k]
 
 
-def download(url, destination):
+# The Ministry's server sometimes can't be reached from GitHub's runners for a few minutes (the
+# connection times out), so a failed download is retried with growing waits before giving up.
+DOWNLOAD_RETRY_WAITS = [60, 120, 240, 480]
+
+
+def download(url, destination, waits=DOWNLOAD_RETRY_WAITS, sleep=time.sleep):
     request = urllib.request.Request(url, headers={"User-Agent": "israel-lightrail-gtfs"})
-    with urllib.request.urlopen(request, timeout=600) as response, open(destination, "wb") as out:
-        shutil.copyfileobj(response, out)
+    for attempt in range(len(waits) + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=600) as response, open(destination, "wb") as out:
+                shutil.copyfileobj(response, out)
+            return
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if attempt == len(waits):
+                raise
+            print(f"Download failed ({error}); retrying in {waits[attempt]} s", file=sys.stderr, flush=True)
+            sleep(waits[attempt])
 
 
 def feed_timestamp(archive):
